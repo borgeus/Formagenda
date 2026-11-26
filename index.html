@@ -2866,7 +2866,7 @@ body.readonly-mode .contact-card:active {
           <span class="field-error hidden" id="errEmail">Informe um endereço de e-mail válido.</span>
         </div>
 
-        <div class="form-section-title">Localização, Aniversário e Detalhes</div>
+        <div class="form-section-title">Localização e Detalhes</div>
 
         <div class="form-grid-2">
           <div class="form-group">
@@ -6977,6 +6977,63 @@ body.readonly-mode .contact-card:active {
     }
   }
 
+  
+  /* ==========================================================================
+     Sincronização em Nuvem em Tempo Real (Firebase Realtime Database)
+     ========================================================================== */
+  const FIREBASE_DB_URL = 'https://formagenda-e484c-default-rtdb.firebaseio.com';
+
+  async function pushContactsToCloud() {
+    try {
+      await fetch(`${FIREBASE_DB_URL}/contatos.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.contacts)
+      });
+      console.log('Contatos sincronizados na nuvem Firebase com sucesso!');
+    } catch (err) {
+      console.warn('Falha ao sincronizar contatos com a nuvem:', err);
+    }
+  }
+
+  async function pullFromCloud() {
+    try {
+      const resp = await fetch(`${FIREBASE_DB_URL}/contatos.json`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (Array.isArray(data) && data.length > 0) {
+        state.contacts = data;
+        saveContacts();
+        sanitizeCategoriesVsPolos();
+        renderAll();
+        console.log(`Carregados ${data.length} contatos da nuvem com sucesso!`);
+      }
+    } catch (err) {
+      console.warn('Modo offline / usando cache local:', err);
+    }
+  }
+
+  // Escuta contínua de alterações em tempo real via Server-Sent Events (SSE)
+  function initCloudListener() {
+    try {
+      const evtSource = new EventSource(`${FIREBASE_DB_URL}/contatos.json`);
+      evtSource.addEventListener('put', (e) => {
+        try {
+          const payload = JSON.parse(e.data);
+          if (payload && payload.path === '/' && Array.isArray(payload.data)) {
+            state.contacts = payload.data;
+            saveContacts();
+            sanitizeCategoriesVsPolos();
+            renderAll();
+            console.log('Base atualizada em tempo real via nuvem!');
+          }
+        } catch (_) {}
+      });
+    } catch (err) {
+      console.warn('Nao foi possivel iniciar EventSource do Firebase:', err);
+    }
+  }
+
   function loadFromStorage() {
     if (checkReadOnlyFromURL()) {
       state.isReadOnly = true;
@@ -7162,6 +7219,9 @@ body.readonly-mode .contact-card:active {
 
   function saveContacts() {
     safeLocal.setItem(STORAGE_KEYS.CONTACTS, JSON.stringify(state.contacts));
+    if (!state.isReadOnly) {
+      pushContactsToCloud();
+    }
   }
 
   function syncUnitCategoriesFromContacts() {
@@ -11446,6 +11506,8 @@ body.readonly-mode .contact-card:active {
   }
 
   init();
+  pullFromCloud();
+  initCloudListener();
 })();
 
   </script>
