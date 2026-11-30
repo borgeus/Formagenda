@@ -3799,7 +3799,8 @@
     return s;
   }
 
-    function sanitizeCategoriesVsPolos() {
+    function sanitizeCategoriesVsPolos(options = {}) {
+    const syncCloud = Boolean(options && options.syncCloud);
     let changed = false;
 
     // 1. Normaliza polos nos contatos (ex: POLO 02 -> POLO 02 - JARDIM ATLÂNTICO)
@@ -3872,7 +3873,7 @@
     if (changed) {
       saveUnitCategories();
       saveGroups();
-      saveContacts();
+      saveContacts({ syncCloud });
     }
   }
 
@@ -3965,17 +3966,61 @@
      Sincronização em Nuvem em Tempo Real (Firebase Realtime Database)
      ========================================================================== */
   const FIREBASE_DB_URL = 'https://formagenda-e484c-default-rtdb.firebaseio.com';
+  let lastCloudSignature = '';
+  let lastRawCloudSignature = '';
+  let cloudPushTimer = null;
+  let isApplyingCloudUpdate = false;
 
-  async function pushContactsToCloud() {
+  function pushContactsToCloud() {
+    if (state.isReadOnly || isApplyingCloudUpdate) return;
+    if (cloudPushTimer) clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(async () => {
+      try {
+        const payloadStr = JSON.stringify(state.contacts);
+        lastCloudSignature = payloadStr;
+        lastRawCloudSignature = payloadStr;
+        await fetch(`${FIREBASE_DB_URL}/contatos.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: payloadStr
+        });
+      } catch (err) {
+        console.warn('Falha ao sincronizar contatos com a nuvem:', err);
+      }
+    }, 350);
+  }
+
+  function applyIncomingCloudContacts(data) {
+    if (!Array.isArray(data) || data.length === 0) return;
+    const rawSig = JSON.stringify(data);
+    if (rawSig === lastRawCloudSignature || rawSig === lastCloudSignature) {
+      return;
+    }
+
+    const prevSig = JSON.stringify(state.contacts);
+    if (rawSig === prevSig) {
+      lastRawCloudSignature = rawSig;
+      lastCloudSignature = rawSig;
+      return;
+    }
+
+    isApplyingCloudUpdate = true;
     try {
-      await fetch(`${FIREBASE_DB_URL}/contatos.json`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(state.contacts)
-      });
-      console.log('Contatos sincronizados na nuvem Firebase com sucesso!');
-    } catch (err) {
-      console.warn('Falha ao sincronizar contatos com a nuvem:', err);
+      state.contacts = data;
+      sanitizeCategoriesVsPolos({ syncCloud: false });
+      syncUnitCategoriesFromContacts();
+      syncGroupsFromContacts({ syncCloud: false });
+
+      const nextSig = JSON.stringify(state.contacts);
+      lastRawCloudSignature = rawSig;
+      lastCloudSignature = nextSig;
+      saveContacts({ syncCloud: false });
+
+      if (nextSig !== prevSig) {
+        renderAll();
+      }
+    } finally {
+      isApplyingCloudUpdate = false;
     }
   }
 
@@ -3984,13 +4029,7 @@
       const resp = await fetch(`${FIREBASE_DB_URL}/contatos.json`);
       if (!resp.ok) return;
       const data = await resp.json();
-      if (Array.isArray(data) && data.length > 0) {
-        state.contacts = data;
-        saveContacts();
-        sanitizeCategoriesVsPolos();
-        renderAll();
-        console.log(`Carregados ${data.length} contatos da nuvem com sucesso!`);
-      }
+      applyIncomingCloudContacts(data);
     } catch (err) {
       console.warn('Modo offline / usando cache local:', err);
     }
@@ -4004,11 +4043,7 @@
         try {
           const payload = JSON.parse(e.data);
           if (payload && payload.path === '/' && Array.isArray(payload.data)) {
-            state.contacts = payload.data;
-            saveContacts();
-            sanitizeCategoriesVsPolos();
-            renderAll();
-            console.log('Base atualizada em tempo real via nuvem!');
+            applyIncomingCloudContacts(payload.data);
           }
         } catch (_) {}
       });
@@ -4058,7 +4093,7 @@
       const activeSession =
         safeLocal.getItem(STORAGE_KEYS.SESSION_LOCAL) ||
         safeSession.getItem(STORAGE_KEYS.SESSION_LOCAL);
-      state.isAuthenticated = activeSession === state.admin.username;
+      state.isAuthenticated = state.isReadOnly || activeSession === state.admin.username;
 
       // 4. Clean Data Load (Purging all old sample/demo data!)
       const alreadyMigrated = safeLocal.getItem(STORAGE_KEYS.MIGRATED_CLEAN);
@@ -4104,7 +4139,7 @@
         state.groups = realGroups;
         safeLocal.setItem(STORAGE_KEYS.MIGRATED_CLEAN, 'true');
         saveGroups();
-        saveContacts();
+        saveContacts({ syncCloud: false });
       }
 
       // 5. Load Unit Categories (Fundamental, Infantil, Rural, SEMECEL, Externo + custom)
@@ -4120,23 +4155,21 @@
       }
 
       // SEMECEL Departamento, Ensino Fundamental, Rural e Educação Infantil são CATEGORIAS (não Polos)
-      sanitizeCategoriesVsPolos();
+      sanitizeCategoriesVsPolos({ syncCloud: false });
 
-      
       // Restauração Garantida de Fábrica (125 Unidades Oficiais da Planilha)
       if (!Array.isArray(state.contacts) || state.contacts.length === 0) {
         state.contacts = JSON.parse(JSON.stringify(DEFAULT_CONTACTS));
-        saveContacts();
+        saveContacts({ syncCloud: false });
       }
 
-      // Restauração Garantida dos 8 Polos Oficiais de Rondonópolis
+      // Restauração Garantida dos 8 Polos Oficiais de Rondonópolis (preservando polos extras criados)
       if (!Array.isArray(state.groups) || state.groups.length === 0) {
         state.groups = JSON.parse(JSON.stringify(DEFAULT_POLOS));
         saveGroups();
       }
 
-      
-      // Reconciliação Automática dos 8 Polos para todos os contatos
+      // Reconciliação Automática dos 8 Polos para contatos sem Polo válido
       const defaultPoloMap = {};
       DEFAULT_CONTACTS.forEach((dc) => { defaultPoloMap[dc.name] = dc.category; });
       let poloReconciled = false;
@@ -4148,24 +4181,12 @@
           }
         }
       });
-      if (poloReconciled) saveContacts();
-
-      
-      // Sincronização Obrigatória com a Matriz Oficial de Polos SEMECEL
-      const officialPoloMap = {};
-      DEFAULT_CONTACTS.forEach((dc) => { officialPoloMap[dc.name] = dc.category; });
-      state.contacts.forEach((c) => {
-        if (officialPoloMap.hasOwnProperty(c.name)) {
-          c.category = officialPoloMap[c.name];
-        }
-      });
-      // Força state.groups a conter EXATAMENTE e APENAS os 8 Polos Oficiais
-      state.groups = DEFAULT_POLOS.map((dp) => ({ ...dp }));
-      saveGroups();
-      saveContacts();
+      if (poloReconciled) {
+        saveContacts({ syncCloud: false });
+      }
 
       syncUnitCategoriesFromContacts();
-      syncGroupsFromContacts();
+      syncGroupsFromContacts({ syncCloud: false });
     } catch (err) {
       console.error('Erro ao inicializar dados locais:', err);
       state.contacts = [];
@@ -4174,7 +4195,8 @@
     }
   }
 
-    function syncGroupsFromContacts() {
+    function syncGroupsFromContacts(options = {}) {
+    const syncCloud = options.syncCloud !== false;
     let changed = false;
     const officialIds = new Set(DEFAULT_POLOS.map((dp) => dp.id.toLowerCase()));
     state.contacts.forEach((c, idx) => {
@@ -4196,13 +4218,14 @@
     });
     if (changed) {
       saveGroups();
-      saveContacts();
+      saveContacts({ syncCloud });
     }
   }
 
-  function saveContacts() {
+  function saveContacts(options = {}) {
+    const syncCloud = options.syncCloud !== false;
     safeLocal.setItem(STORAGE_KEYS.CONTACTS, JSON.stringify(state.contacts));
-    if (!state.isReadOnly) {
+    if (syncCloud && !state.isReadOnly && !isApplyingCloudUpdate) {
       pushContactsToCloud();
     }
   }
@@ -4435,12 +4458,12 @@
       
       dom.metricTotalSub.textContent = `Filtrado: ${activeDesc.join(' + ') || 'Filtro ativo'}`;
       dom.statCardTotal.classList.remove('active');
-      dom.ctaTotal.innerHTML = '<span>✕ Limpar e ver todas (125)</span><span class="stat-cta-arrow">✕</span>';
-      dom.statCardTotal.title = 'Clique para limpar todos os filtros e ver todas as 125 escolas.';
+      dom.ctaTotal.innerHTML = `<span>✕ Limpar e ver todas (${total})</span><span class="stat-cta-arrow">✕</span>`;
+      dom.statCardTotal.title = `Clique para limpar todos os filtros e ver todas as ${total} unidades.`;
     } else {
       dom.metricTotalSub.textContent = `${state.unitCategories.length} categorias · ${state.groups.length} polos da rede`;
       dom.statCardTotal.classList.add('active');
-      dom.ctaTotal.innerHTML = '<span>✓ Exibindo todas (125)</span><span class="stat-cta-arrow">●</span>';
+      dom.ctaTotal.innerHTML = `<span>✓ Exibindo todas (${total})</span><span class="stat-cta-arrow">●</span>`;
       dom.statCardTotal.title = 'Exibindo todas as escolas cadastradas.';
     }
 
@@ -5814,6 +5837,17 @@
       dom.groupNameInput.classList.add('invalid');
       dom.errGroupName.textContent = 'Já existe um Polo cadastrado com este nome.';
       dom.errGroupName.classList.remove('hidden');
+      return;
+    }
+
+    if (originalId === UNGROUPED_ID) {
+      state.unassignedGroupLabel = newName;
+      state.unassignedGroupDesc = newDesc;
+      state.unassignedGroupColor = color;
+      savePreferences();
+      closeGroupModal();
+      renderAll();
+      showToast(`Nome alterado para "${newName}"!`, 'success');
       return;
     }
 
@@ -8082,6 +8116,7 @@
         const gid = actionBtn.getAttribute('data-group-id');
         if (act === 'add-contact') openContactDrawer(null, gid);
         else if (act === 'edit-group') openGroupModal(gid, false);
+        else if (act === 'edit-ungrouped') openGroupModal(UNGROUPED_ID, false);
         return;
       }
       const card = e.target.closest('[data-group-select]');
@@ -8190,15 +8225,28 @@
     // Delegated Viewport Events (Buttons, Checkboxes & 1-Click Inline Move-to-Polo)
     const handleViewportClick = (e) => {
       const btn = e.target.closest('[data-action]');
-      if (!btn) return;
-      const act = btn.getAttribute('data-action');
-      const id = btn.getAttribute('data-id');
+      if (btn) {
+        const act = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
 
-      if (act === 'toggle-fav') toggleFavoriteContact(id);
-      else if (act === 'edit') openContactDrawer(id);
-      else if (act === 'delete') requestDeleteContact(id);
-      else if (act === 'copy') {
-        handleCopyText(btn, btn.getAttribute('data-copy'), btn.getAttribute('data-label') || 'Dado');
+        if (act === 'copy') {
+          handleCopyText(btn, btn.getAttribute('data-copy'), btn.getAttribute('data-label') || 'Dado');
+          return;
+        }
+        if (state.isReadOnly) return;
+
+        if (act === 'toggle-fav') toggleFavoriteContact(id);
+        else if (act === 'edit') openContactDrawer(id);
+        else if (act === 'delete') requestDeleteContact(id);
+        return;
+      }
+
+      if (state.isReadOnly) {
+        if (e.target.closest('a, button, select, input, label')) return;
+        const cardOrRow = e.target.closest('[data-id]');
+        if (cardOrRow) {
+          openContactViewModal(cardOrRow.getAttribute('data-id'));
+        }
       }
     };
 
@@ -8440,6 +8488,11 @@
     const viewBackdrop = document.getElementById('modalContactViewBackdrop');
     if (viewBackdrop) {
       viewBackdrop.addEventListener('click', (e) => {
+        const copyBtn = e.target.closest('[data-action="copy"]');
+        if (copyBtn) {
+          handleCopyText(copyBtn, copyBtn.getAttribute('data-copy'), copyBtn.getAttribute('data-label') || 'Dado');
+          return;
+        }
         if (e.target === viewBackdrop) closeContactViewModal();
       });
     }

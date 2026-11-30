@@ -99,7 +99,7 @@ html[data-theme="dark"] {
   padding: 0;
 }
 
-html { scroll-behavior: smooth; }
+html { scrollbar-gutter: stable; }
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -108,6 +108,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  overflow-x: hidden;
   transition: background-color var(--transition), color var(--transition);
 }
 
@@ -325,7 +326,7 @@ a { color: inherit; text-decoration: none; }
 
 .btn-sm { font-size: 0.79rem; padding: 0.44rem 0.75rem; }
 .btn-primary { background-color: var(--primary); color: #ffffff; box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25); }
-.btn-primary:hover { background-color: var(--primary-hover); transform: translateY(-1px); }
+.btn-primary:hover { background-color: var(--primary-hover); }
 
 .btn-secondary-accent {
   background-color: var(--primary-soft);
@@ -333,7 +334,7 @@ a { color: inherit; text-decoration: none; }
   border: 1px solid rgba(79, 70, 229, 0.25);
 }
 
-.btn-secondary-accent:hover { background-color: var(--primary); color: #ffffff; transform: translateY(-1px); }
+.btn-secondary-accent:hover { background-color: var(--primary); color: #ffffff; }
 
 .btn-outline { background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border-color); }
 .btn-outline:hover { background-color: var(--bg-surface-hover); border-color: var(--border-hover); }
@@ -422,7 +423,7 @@ a { color: inherit; text-decoration: none; }
   cursor: pointer;
 }
 
-.stat-card:hover { box-shadow: var(--shadow-md); border-color: var(--border-hover); transform: translateY(-2px); }
+.stat-card:hover { box-shadow: var(--shadow-md); border-color: var(--border-hover); }
 .stat-card.stat-indigo.active { border-color: var(--primary); background: linear-gradient(180deg, var(--bg-surface) 30%, var(--primary-soft) 100%); }
 .stat-card.stat-amber.active { border-color: var(--warning); background: linear-gradient(180deg, var(--bg-surface) 30%, var(--warning-soft) 100%); }
 .stat-card.stat-emerald.active { border-color: var(--success); background: linear-gradient(180deg, var(--bg-surface) 30%, var(--success-soft) 100%); }
@@ -519,7 +520,7 @@ html[data-theme="dark"] .stat-card.stat-amber.active .stat-cta { color: var(--wa
   opacity: 0.9;
 }
 
-.group-card:hover { background-color: var(--bg-surface); border-color: var(--group-color, var(--primary)); box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.group-card:hover { background-color: var(--bg-surface); border-color: var(--group-color, var(--primary)); box-shadow: var(--shadow-md); }
 .group-card.active { background-color: var(--bg-surface); border-color: var(--group-color, var(--primary)); box-shadow: 0 0 0 3px var(--group-soft, var(--primary-soft)), var(--shadow-sm); }
 
 .group-card-title { font-size: 0.88rem; font-weight: 700; color: var(--text-primary); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -691,11 +692,13 @@ html[data-theme="dark"] .btn-chip-toggle.active { color: var(--warning); }
   flex-direction: column;
   justify-content: space-between;
   gap: 0.85rem;
+  min-width: 0;
+  max-width: 100%;
   box-shadow: var(--shadow-xs);
-  transition: all var(--transition);
+  transition: border-color var(--transition), box-shadow var(--transition), background-color var(--transition);
 }
 
-.contact-card:hover { box-shadow: var(--shadow-md); border-color: var(--border-hover); transform: translateY(-2px); }
+.contact-card:hover { box-shadow: var(--shadow-md); border-color: var(--border-hover); }
 .contact-card.is-favorite { border-color: rgba(245, 158, 11, 0.48); }
 .contact-card.is-selected { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 
@@ -1064,7 +1067,6 @@ html[data-theme="dark"] .btn-chip-toggle.active { color: var(--warning); }
   border-color: var(--cat-color, var(--primary));
   background-color: var(--bg-surface);
   color: var(--text-primary);
-  transform: translateY(-1px);
   box-shadow: var(--shadow-xs);
 }
 
@@ -1224,12 +1226,12 @@ html[data-theme="dark"] .btn-chip-toggle.active { color: var(--warning); }
    ========================================================================== */
 .readonly-banner {
   background: linear-gradient(90deg, #1e1b4b 0%, #312e81 50%, #1e1b4b 100%);
-  border-bottom: 1.5px solid rgba(99, 102, 241, 0.4);
-  padding: 0.65rem 1.25rem;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-  position: sticky;
-  top: 58px;
-  z-index: 85;
+  border: 1.5px solid rgba(99, 102, 241, 0.4);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 1.15rem;
+  margin-bottom: 1.15rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  position: relative;
 }
 .readonly-banner-container {
   max-width: 1380px;
@@ -1290,24 +1292,43 @@ html[data-theme="dark"] .btn-chip-toggle.active { color: var(--warning); }
 body.readonly-mode .admin-only,
 body.readonly-mode #btnNewContact,
 body.readonly-mode #btnHeaderNewGroup,
+body.readonly-mode label[for="fileImportInput"],
 body.readonly-mode #fileImportInputLabel,
 body.readonly-mode #btnOpenNewUnitCatModal,
 body.readonly-mode #btnSectionNewGroup,
+body.readonly-mode #btnCardCreateGroup,
+body.readonly-mode .group-card-create,
 body.readonly-mode .create-group-card,
 body.readonly-mode .card-crud-actions,
+body.readonly-mode .btn-group-mini,
 body.readonly-mode .btn-group-action,
+body.readonly-mode .unit-cat-edit-btn,
 body.readonly-mode .cat-action-btn,
 body.readonly-mode .bulk-action-bar,
+body.readonly-mode #selectAllVisibleWrap,
+body.readonly-mode .results-meta-left .meta-sep,
 body.readonly-mode .card-select-chk,
 body.readonly-mode .th-check,
+body.readonly-mode #adminDropdownWrapper,
 body.readonly-mode .admin-user-menu,
 body.readonly-mode .btn-share-pill,
 body.readonly-mode .dropdown#exportDropdownWrapper,
+body.readonly-mode #btnAddContactInGroup,
+body.readonly-mode #btnAssignExistingToGroup,
+body.readonly-mode #btnEditActiveGroup,
+body.readonly-mode #btnDeleteActiveGroup,
+body.readonly-mode #btnEmptyAdd,
+body.readonly-mode #btnEmptyAssignExisting,
+body.readonly-mode #btnEmptyImportExcel,
 body.readonly-mode .btn-crud[data-action="edit"],
 body.readonly-mode .btn-crud[data-action="delete"],
 body.readonly-mode .group-edit-btn,
 body.readonly-mode .group-add-btn {
   display: none !important;
+}
+
+body.readonly-mode .btn-fav {
+  pointer-events: none;
 }
 
 body.readonly-mode .contact-card {
@@ -1587,8 +1608,4 @@ body.readonly-mode .contact-card {
 body.readonly-mode .contact-card {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   -webkit-tap-highlight-color: transparent;
-}
-
-body.readonly-mode .contact-card:active {
-  transform: scale(0.99);
 }
